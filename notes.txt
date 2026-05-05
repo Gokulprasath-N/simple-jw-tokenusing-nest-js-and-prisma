@@ -1,0 +1,91 @@
+# NOTES SUBMISSION & JWT AUTHENTICATION FLOW
+
+## 1. What happens when you hit 'Enter' on the Notes Form?
+
+1.  **Frontend Capture**: The browser captures the form data (Title and Content).
+2.  **Auth Check**: The frontend checks if an `access_token` is present in memory or cookies.
+3.  **API Request**: An HTTP POST request is sent to `http://localhost:3000/notes`.
+    - **Header**: `Authorization: Bearer <access_token>`
+    - **Body**: `{ "title": "My Note", "content": "Hello World" }`
+4.  **Backend Interception**: The NestJS server receives the request.
+    - **Guard**: The `JwtAuthGuard` intercepts the request.
+    - **Validation**: It decodes the JWT using the `JWT_ACCESS_SECRET`.
+    - **Extraction**: If valid, it extracts the `userId` from the token payload and attaches it to the `request` object.
+5.  **Service Logic**: The `NotesService` is called.
+    - **DB Storage**: It uses Prisma to save the note into MongoDB, linked to the `userId`.
+    - **File Storage**: It appends the note details to a local `notes.txt` file on the server.
+6.  **Response**: The server sends a `201 Created` response back to the frontend.
+7.  **UI Update**: The frontend clears the form and shows a success message.
+
+---
+
+## 2. JWT (JSON Web Token) Breakdown
+
+A JWT is a string like `xxxxx.yyyyy.zzzzz` containing:
+
+- **Header (xxxxx)**: Contains the algorithm (e.g., HS256) and token type (JWT).
+- **Payload (yyyyy)**: Contains the data (Claims). Example: `{ "sub": "user_id", "email": "test@test.com", "exp": 12345678 }`.
+- **Signature (zzzzz)**: A cryptographic hash of the Header + Payload + a Secret Key. It ensures the token hasn't been tampered with.
+
+---
+
+## 3. Access Token vs. Refresh Token
+
+- **Access Token**:
+    - Purpose: Used for every request to prove identity.
+    - Life: Short-lived (e.g., 15 minutes) for security.
+- **Refresh Token**:
+    - Purpose: Used to get a NEW Access Token when the old one expires.
+    - Life: Long-lived (e.g., 7 days).
+
+---
+
+## 4. Why store Refresh Tokens in the Database?
+
+Even though JWT is "stateless", we store the Refresh Token in the DB for:
+1.  **Revocation**: If a user logs out or their account is hacked, we can DELETE the refresh token from the DB. This prevents the attacker from getting new access tokens.
+2.  **Session Control**: We can see how many devices a user is logged into.
+3.  **Token Rotation**: We can issue a new refresh token every time one is used, making it harder for stolen tokens to be reused.
+
+---
+
+## 5. Flow Diagram (Visual)
+
+[Form] --(Data + Access Token)--> [Backend Guard]
+                                     |
+                          (Validates Signature)
+                                     |
+                          [Notes Service] --(Save)--> [MongoDB]
+                                     |
+                          (Append) --(Save)--> [notes.txt]
+                                     |
+[UI Success] <---(201 Created)-------┘
+---
+
+## 6. Full Application Flow (main.ts to Database)
+
+This diagram shows the complete path an application takes from initialization to data storage.
+
+```mermaid
+graph TD
+    A[main.ts] -->|Bootstrap| B[NestFactory.create]
+    B --> C[AppModule]
+    C --> D[AuthModule / UsersModule]
+    D --> E[Controllers]
+    E --> F[Services / Logic]
+    F --> G[Prisma Service]
+    G --> H[(MongoDB Storage)]
+    
+    subgraph "Initialization Phase"
+    A
+    B
+    C
+    end
+    
+    subgraph "Request Phase"
+    E
+    F
+    G
+    H
+    end
+```
